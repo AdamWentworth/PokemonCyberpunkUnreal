@@ -5,7 +5,9 @@
 #include "Character/WesCharacter.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
+#include "Environment/OutdoorRain.h"
 #include "GameFramework/PawnMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "UI/BattleHUDWidget.h"
 #include "UI/BattleCommandsWidget.h"
 #include "UI/DialogueWidget.h"
@@ -39,6 +41,14 @@ void AGamePlayerController::BeginPlay()
     {
         DialogueUI = CreateWidget<UDialogueWidget>(this, DialogueWidgetClass);
         DialogueUI->AddToPlayerScreen();
+    }
+}
+
+void AGamePlayerController::ToggleRain()
+{
+    if (AOutdoorRain* Rain = Cast<AOutdoorRain>(UGameplayStatics::GetActorOfClass(this, AOutdoorRain::StaticClass())))
+    {
+        Rain->SetRainEnabled(!Rain->IsRainEnabled());
     }
 }
 

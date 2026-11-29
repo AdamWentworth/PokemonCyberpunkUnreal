@@ -37,6 +37,10 @@ public:
     void ShowBattleHUD(const TArray<TObjectPtr<ABattlePokemon>>& PlayerTeam,
         const TArray<TObjectPtr<ABattlePokemon>>& OpponentTeam);
 
+    // Toggles the level's rain from the Unreal console for playtesting.
+    UFUNCTION(Exec)
+    void ToggleRain();
+
     // Allows Blueprints to check whether dialogue is currently active.
     UFUNCTION(BlueprintPure, Category = "Dialogue")
     bool IsInDialogue() const
