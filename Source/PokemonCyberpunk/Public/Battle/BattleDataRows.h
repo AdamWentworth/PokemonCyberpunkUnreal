@@ -120,3 +120,24 @@ struct POKEMONCYBERPUNK_API FPokemonSpeciesRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     int32 BaseSpeed = 0;
 };
+
+// Defines one move learned by a species at a specified level.
+USTRUCT(BlueprintType)
+struct POKEMONCYBERPUNK_API FPokemonLevelUpMoveRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    // Source record IDs from the species and move tables.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 SpeciesId = INDEX_NONE;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 MoveId = INDEX_NONE;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 Level = 0;
+
+    // Zero-based slot in the original learnset. Preserves the order of moves at the same level.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 SourceSlot = INDEX_NONE;
+};
