@@ -141,3 +141,29 @@ struct POKEMONCYBERPUNK_API FPokemonLevelUpMoveRow : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     int32 SourceSlot = INDEX_NONE;
 };
+
+// Defines one opponent Pokemon in an authored trainer encounter.
+USTRUCT(BlueprintType)
+struct POKEMONCYBERPUNK_API FPokemonOpponentRosterRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    // Identifies the encounter so a trainer can have different rosters in different battles.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    FName EncounterId;
+
+    // Zero-based position in this encounter's opponent roster.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 SlotIndex = INDEX_NONE;
+
+    // Source record ID from the species table.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 SpeciesId = INDEX_NONE;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 Level = 0;
+
+    // Source record IDs for the equipped moves, in battle menu order.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    TArray<int32> MoveIds;
+};
