@@ -7,11 +7,14 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Core/GamePlayerController.h"
+#include "Engine/DataTable.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 
 #define LOCTEXT_NAMESPACE "Battle"
+
+DEFINE_LOG_CATEGORY_STATIC(LogBattleRoster, Log, All);
 
 // Sets up the battlefield, camera, and positions for both trainers.
 ABattleManager::ABattleManager()
@@ -43,6 +46,86 @@ void ABattleManager::BeginPlay()
     }
 }
 
+// Reads the battle's opponent rows and validates their references before entering combat.
+bool ABattleManager::ResolveOpponentRoster(TArray<FPokemonOpponentRosterRow>& OutRoster) const
+{
+    if (EncounterId.IsNone() || OpponentTeam.IsEmpty())
+    {
+        UE_LOG(LogBattleRoster, Warning, TEXT("%s needs an encounter ID and at least one opponent actor."), *GetName());
+        return false;
+    }
+
+    if (!IsValid(OpponentRosterTable) || OpponentRosterTable->GetRowStruct() != FPokemonOpponentRosterRow::StaticStruct()
+        || !IsValid(SpeciesTable) || SpeciesTable->GetRowStruct() != FPokemonSpeciesRow::StaticStruct()
+        || !IsValid(MoveTable) || MoveTable->GetRowStruct() != FPokemonMoveRow::StaticStruct())
+    {
+        UE_LOG(LogBattleRoster, Warning, TEXT("Encounter %s needs valid roster, species, and move tables."),
+            *EncounterId.ToString());
+        return false;
+    }
+
+    const FString Context = EncounterId.ToString();
+    TArray<FPokemonOpponentRosterRow*> Rows;
+    OpponentRosterTable->GetAllRows(Context, Rows);
+    OutRoster.SetNum(OpponentTeam.Num());
+
+    int32 ResolvedSlots = 0;
+    for (const FPokemonOpponentRosterRow* Row : Rows)
+    {
+        if (Row->EncounterId != EncounterId)
+        {
+            continue;
+        }
+
+        const int32 Slot = Row->SlotIndex;
+        if (!OutRoster.IsValidIndex(Slot) || OutRoster[Slot].SlotIndex != INDEX_NONE || !IsValid(OpponentTeam[Slot]))
+        {
+            UE_LOG(LogBattleRoster, Warning, TEXT("Encounter %s has an invalid or duplicate opponent slot %d."),
+                *Context, Slot);
+            return false;
+        }
+
+        const FName SpeciesKey(*FString::Printf(TEXT("species_%d"), Row->SpeciesId));
+        const FPokemonSpeciesRow* Species = SpeciesTable->FindRow<FPokemonSpeciesRow>(SpeciesKey, Context, false);
+        if (!Species || Species->SourceId != Row->SpeciesId)
+        {
+            UE_LOG(LogBattleRoster, Warning, TEXT("Encounter %s slot %d references missing species ID %d."),
+                *Context, Slot, Row->SpeciesId);
+            return false;
+        }
+        if (Row->Level < 1 || Row->Level > 100 || Row->MoveIds.IsEmpty() || Row->MoveIds.Num() > 4)
+        {
+            UE_LOG(LogBattleRoster, Warning, TEXT("Encounter %s slot %d needs a valid level and one to four moves."),
+                *Context, Slot);
+            return false;
+        }
+
+        for (const int32 MoveId : Row->MoveIds)
+        {
+            const FName MoveKey(*FString::Printf(TEXT("move_%d"), MoveId));
+            const FPokemonMoveRow* Move = MoveTable->FindRow<FPokemonMoveRow>(MoveKey, Context, false);
+            if (!Move || Move->SourceId != MoveId)
+            {
+                UE_LOG(LogBattleRoster, Warning, TEXT("Encounter %s slot %d references missing move ID %d."),
+                    *Context, Slot, MoveId);
+                return false;
+            }
+        }
+
+        OutRoster[Slot] = *Row;
+        ++ResolvedSlots;
+    }
+
+    if (ResolvedSlots != OpponentTeam.Num())
+    {
+        UE_LOG(LogBattleRoster, Warning, TEXT("Encounter %s has %d roster rows for %d opponent actors."),
+            *Context, ResolvedSlots, OpponentTeam.Num());
+        return false;
+    }
+
+    return true;
+}
+
 // Begins combat by switching cameras, positioning trainers, and activating Pokemon.
 void ABattleManager::StartBattle(AWillieCharacter* Trainer)
 {
@@ -63,6 +146,13 @@ void ABattleManager::StartBattle(AWillieCharacter* Trainer)
             return;
         }
 
+        TArray<FPokemonOpponentRosterRow> Roster;
+        if (!ResolveOpponentRoster(Roster))
+        {
+            return;
+        }
+        ActiveOpponentRoster = MoveTemp(Roster);
+
         // Save original positions so both trainers can return after battle.
         BattlePlayer = PlayerController;
         PlayerExplorationTransform = PlayerTrainer->GetActorTransform();
@@ -79,9 +169,9 @@ void ABattleManager::StartBattle(AWillieCharacter* Trainer)
                 Pokemon->EnterBattle();
             }
         }
-        for (ABattlePokemon* Pokemon : OpponentTeam)
+        for (const FPokemonOpponentRosterRow& Slot : ActiveOpponentRoster)
         {
-            if (IsValid(Pokemon))
+            if (ABattlePokemon* Pokemon = OpponentTeam[Slot.SlotIndex].Get(); IsValid(Pokemon))
             {
                 Pokemon->EnterBattle();
             }
@@ -253,9 +343,9 @@ void ABattleManager::ResolveTurn()
     {
         ApplyAttack(Command.Pokemon, Command.Target, Command.MoveIndex, Messages);
     }
-    for (ABattlePokemon* Pokemon : OpponentTeam)
+    for (const FPokemonOpponentRosterRow& Slot : ActiveOpponentRoster)
     {
-        ApplyAttack(Pokemon, FindFirstActivePokemon(PlayerTeam), 0, Messages);
+        ApplyAttack(OpponentTeam[Slot.SlotIndex], FindFirstActivePokemon(PlayerTeam), 0, Messages);
     }
 
     // End combat when either side has no Pokemon remaining.
@@ -279,6 +369,7 @@ void ABattleManager::ReturnToExploration()
     }
     Phase = EBattlePhase::Inactive;
     QueuedCommands.Reset();
+    ActiveOpponentRoster.Reset();
 
     // Hide Pokemon and disable their battle behavior.
     for (ABattlePokemon* Pokemon : PlayerTeam)

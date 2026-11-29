@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Battle/BattleDataRows.h"
 #include "GameFramework/Actor.h"
 #include "BattleManager.generated.h"
 
@@ -11,6 +12,7 @@ class UCameraComponent;
 class ACharacter;
 class USceneComponent;
 class AGamePlayerController;
+class UDataTable;
 
 // The four possible stages of a battle.
 UENUM(BlueprintType)
@@ -95,6 +97,19 @@ protected:
     UPROPERTY(EditInstanceOnly, Category = "Battle")
     TArray<TObjectPtr<ABattlePokemon>> OpponentTeam;
 
+    // The placed encounter supplies the ID and tables used to load its opponent roster.
+    UPROPERTY(EditInstanceOnly, Category = "Battle|Opponent Roster")
+    FName EncounterId;
+
+    UPROPERTY(EditInstanceOnly, Category = "Battle|Opponent Roster")
+    TObjectPtr<UDataTable> OpponentRosterTable;
+
+    UPROPERTY(EditInstanceOnly, Category = "Battle|Opponent Roster")
+    TObjectPtr<UDataTable> SpeciesTable;
+
+    UPROPERTY(EditInstanceOnly, Category = "Battle|Opponent Roster")
+    TObjectPtr<UDataTable> MoveTable;
+
     // Invisible markers identifying where trainers stand during combat.
     UPROPERTY(VisibleAnywhere, Category = "Battle")
     TObjectPtr<USceneComponent> PlayerTrainerPosition;
@@ -104,6 +119,7 @@ protected:
 
 private:
     // Internal functions responsible for managing the battle.
+    bool ResolveOpponentRoster(TArray<FPokemonOpponentRosterRow>& OutRoster) const;
     void PlaceTrainer(ACharacter* Trainer, const USceneComponent* Position);
     void BeginTurn();
     void SkipFaintedPokemon();
@@ -115,6 +131,10 @@ private:
     // Called when Willie announces an accepted battle challenge.
     UFUNCTION()
     void StartBattle(AWillieCharacter* Trainer);
+
+    // Validated opponent rows for the active battle, ordered by roster slot.
+    UPROPERTY(Transient)
+    TArray<FPokemonOpponentRosterRow> ActiveOpponentRoster;
 
     // Stores attacks selected by the player until the turn executes.
     UPROPERTY(Transient)
