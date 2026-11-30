@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
 
@@ -42,6 +44,12 @@ void AOutdoorRain::SetRainEnabled(bool bEnabled)
     else
     {
         RainEffect->Deactivate();
+    }
+    if (IsValid(RippleSurface))
+    {
+        static const FName RippleStrength(TEXT("RainRippleStrength"));
+        RippleSurface->GetStaticMeshComponent()->SetScalarParameterValueOnMaterials(
+            RippleStrength, bShouldSpawn ? 1.0f : 0.0f);
     }
     SetActorTickEnabled(bShouldSpawn);
 }
