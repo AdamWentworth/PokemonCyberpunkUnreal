@@ -52,6 +52,14 @@ void AGamePlayerController::ToggleRain()
     }
 }
 
+void AGamePlayerController::SetRainIntensity(float Intensity)
+{
+    if (AOutdoorRain* Rain = Cast<AOutdoorRain>(UGameplayStatics::GetActorOfClass(this, AOutdoorRain::StaticClass())))
+    {
+        Rain->SetRainIntensity(Intensity);
+    }
+}
+
 // Displays an interaction prompt unless the player is in dialogue or battle.
 void AGamePlayerController::ShowInteractionPrompt(const FText& Prompt)
 {

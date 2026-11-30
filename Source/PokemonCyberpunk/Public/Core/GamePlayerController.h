@@ -41,6 +41,10 @@ public:
     UFUNCTION(Exec)
     void ToggleRain();
 
+    // Sets the rain intensity for playtesting, from 0 (dry) to 1 (heavy).
+    UFUNCTION(Exec)
+    void SetRainIntensity(float Intensity);
+
     // Allows Blueprints to check whether dialogue is currently active.
     UFUNCTION(BlueprintPure, Category = "Dialogue")
     bool IsInDialogue() const
