@@ -47,6 +47,8 @@ private:
     void StopRunning();
     void Interact();
 
+    void UpdateExplorationCamera(float DeltaTime);
+
     // Finds the closest interactable object that isn't blocked by an obstacle.
     UPrimitiveComponent* FindInteractionTarget() const;
 
@@ -57,6 +59,12 @@ private:
     // The camera through which the player sees the world.
     UPROPERTY(VisibleAnywhere, Category = "Camera")
     TObjectPtr<UCameraComponent> FollowCamera;
+
+    // Preserve the character Blueprint's camera settings outside authored zones.
+    float DefaultCameraArmLength = 0.0f;
+    float DefaultFieldOfView = 0.0f;
+    FVector DefaultCameraOffset = FVector::ZeroVector;
+    FRotator DefaultCameraRotation = FRotator::ZeroRotator;
 
     // Animation system that blends between standing, walking, and running.
     UPROPERTY(EditDefaultsOnly, Category = "Animation")

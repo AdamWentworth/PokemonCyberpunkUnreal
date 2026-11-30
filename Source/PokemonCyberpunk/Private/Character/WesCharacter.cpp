@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/GamePlayerController.h"
 #include "Engine/OverlapResult.h"
+#include "Environment/ExplorationCameraZone.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -58,6 +59,12 @@ void AWesCharacter::BeginPlay()
     Super::BeginPlay();
     GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
     GetMesh()->PlayAnimation(Locomotion, true);
+
+    DefaultCameraArmLength = CameraBoom->TargetArmLength;
+    DefaultCameraOffset = CameraBoom->SocketOffset;
+    DefaultCameraRotation = FollowCamera->GetRelativeRotation();
+    DefaultFieldOfView = FollowCamera->FieldOfView;
+    CameraBoom->AddTickPrerequisiteActor(this);
 }
 
 // Connects player inputs to movement, camera, running, and interaction functions.
@@ -138,6 +145,7 @@ void AWesCharacter::StopRunning()
 void AWesCharacter::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    UpdateExplorationCamera(DeltaTime);
 
     // Blend between standing, walking, and running animations based on movement speed.
     if (UAnimSingleNodeInstance* Animation = GetMesh()->GetSingleNodeInstance())
@@ -154,6 +162,36 @@ void AWesCharacter::Tick(float DeltaTime)
         IInteractable* Interactable = Target ? Cast<IInteractable>(Target->GetOwner()) : nullptr;
         PlayerController->ShowInteractionPrompt(Interactable ? Interactable->GetInteractionPrompt() : FText::GetEmpty());
     }
+}
+
+// Blend the framing while keeping the player's look direction and movement controls.
+void AWesCharacter::UpdateExplorationCamera(float DeltaTime)
+{
+    TArray<AActor*> OverlappingZones;
+    GetCapsuleComponent()->GetOverlappingActors(OverlappingZones, AExplorationCameraZone::StaticClass());
+
+    const AExplorationCameraZone* Zone = nullptr;
+    for (AActor* Actor : OverlappingZones)
+    {
+        const AExplorationCameraZone* Candidate = CastChecked<AExplorationCameraZone>(Actor);
+        if (!Zone || Candidate->GetPriority() > Zone->GetPriority())
+        {
+            Zone = Candidate;
+        }
+    }
+
+    constexpr float BlendSpeed = 7.0f;
+    const float TargetArmLength = Zone ? Zone->GetArmLength() : DefaultCameraArmLength;
+    const FVector TargetOffset = DefaultCameraOffset + FVector(0.0f, 0.0f, Zone ? Zone->GetAdditionalHeight() : 0.0f);
+    const float TargetFieldOfView = DefaultFieldOfView + (Zone ? Zone->GetAdditionalFieldOfView() : 0.0f);
+    const float TargetPitch = DefaultCameraRotation.Pitch - (Zone ? Zone->GetDownwardTilt() : 0.0f);
+
+    CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArmLength, DeltaTime, BlendSpeed);
+    CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, TargetOffset, DeltaTime, BlendSpeed);
+    FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFieldOfView, DeltaTime, BlendSpeed));
+    FRotator RelativeRotation = DefaultCameraRotation;
+    RelativeRotation.Pitch = FMath::FInterpTo(FollowCamera->GetRelativeRotation().Pitch, TargetPitch, DeltaTime, BlendSpeed);
+    FollowCamera->SetRelativeRotation(RelativeRotation);
 }
 
 // Finds the closest interactable object within reach that isn't blocked by a wall.
