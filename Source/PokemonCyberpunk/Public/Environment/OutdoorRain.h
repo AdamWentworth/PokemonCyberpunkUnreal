@@ -34,7 +34,8 @@ protected:
 
 private:
     void CacheRainShelter();
-    void UpdateRainView(float DeltaSeconds);
+    void UpdateRainView(float DeltaSeconds, float ActiveIntensity);
+    void UpdatePuddle(float DeltaSeconds, float ActiveIntensity);
 
     // The actor's Z position sets the base height of the spawn volume.
     UPROPERTY(VisibleAnywhere, Category = "Rain")
@@ -47,7 +48,7 @@ private:
     UPROPERTY(VisibleAnywhere, Category = "Rain")
     TObjectPtr<UAudioComponent> RainAudioSecondLayer;
 
-    // An optional water surface that shows ripples while this rain is active.
+    // An optional puddle surface that collects rain and dries over time.
     UPROPERTY(EditInstanceOnly, Category = "Rain")
     TObjectPtr<AStaticMeshActor> RippleSurface;
 
@@ -62,4 +63,5 @@ private:
     FBox RainShelter{ForceInit};
     float ShelterMix = 0.0f;
     float AudioIntensity = 0.0f;
+    float PuddleAmount = 0.0f;
 };

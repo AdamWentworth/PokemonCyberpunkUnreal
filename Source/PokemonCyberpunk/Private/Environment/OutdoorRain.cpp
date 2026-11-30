@@ -14,6 +14,8 @@ namespace
 constexpr float RainAudioFadeSeconds = 0.4f;
 constexpr float ShelterBlendSeconds = 0.45f;
 constexpr float ShelteredRainVolume = 0.2f;
+constexpr float PuddleFillSeconds = 14.0f;
+constexpr float PuddleDrySeconds = 28.0f;
 }
 
 AOutdoorRain::AOutdoorRain()
@@ -59,7 +61,16 @@ void AOutdoorRain::BeginPlay()
 void AOutdoorRain::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    UpdateRainView(DeltaSeconds);
+    const float ActiveIntensity = bRainEnabled ? RainIntensity : 0.0f;
+    if (ActiveIntensity > 0.0f || AudioIntensity > 0.0f)
+    {
+        UpdateRainView(DeltaSeconds, ActiveIntensity);
+    }
+    UpdatePuddle(DeltaSeconds, ActiveIntensity);
+    if (ActiveIntensity == 0.0f && AudioIntensity == 0.0f && PuddleAmount == 0.0f)
+    {
+        SetActorTickEnabled(false);
+    }
 }
 
 // Deactivating Niagara lets the existing drops finish falling.
@@ -72,7 +83,7 @@ void AOutdoorRain::SetRainEnabled(bool bEnabled)
     {
         static const FName IntensityParameter(TEXT("User.RainIntensity"));
         RainEffect->SetVariableFloat(IntensityParameter, ActiveIntensity);
-        UpdateRainView(0.0f);
+        UpdateRainView(0.0f, ActiveIntensity);
         RainEffect->Activate();
     }
     else
@@ -84,13 +95,32 @@ void AOutdoorRain::SetRainEnabled(bool bEnabled)
         static const FName RippleStrength(TEXT("RainRippleStrength"));
         RippleSurface->GetStaticMeshComponent()->SetScalarParameterValueOnMaterials(RippleStrength, ActiveIntensity);
     }
-    SetActorTickEnabled(bCanRun && (ActiveIntensity > 0.0f || AudioIntensity > 0.0f));
+    SetActorTickEnabled(bCanRun && (ActiveIntensity > 0.0f || AudioIntensity > 0.0f || PuddleAmount > 0.0f));
 }
 
 void AOutdoorRain::SetRainIntensity(float Intensity)
 {
     RainIntensity = FMath::Clamp(Intensity, 0.0f, 1.0f);
     SetRainEnabled(bRainEnabled);
+}
+
+// Standing water shrinks after the rain and its ripples have stopped.
+void AOutdoorRain::UpdatePuddle(float DeltaSeconds, float ActiveIntensity)
+{
+    if (!IsValid(RippleSurface))
+    {
+        PuddleAmount = 0.0f;
+        return;
+    }
+
+    const float Rate = ActiveIntensity > 0.0f ? ActiveIntensity / PuddleFillSeconds : -1.0f / PuddleDrySeconds;
+    const float Amount = FMath::Clamp(PuddleAmount + Rate * DeltaSeconds, 0.0f, 1.0f);
+    if (Amount != PuddleAmount)
+    {
+        PuddleAmount = Amount;
+        static const FName PuddleAmountParameter(TEXT("PuddleAmount"));
+        RippleSurface->GetStaticMeshComponent()->SetScalarParameterValueOnMaterials(PuddleAmountParameter, PuddleAmount);
+    }
 }
 
 // Use the same authored cover box that Niagara uses to exclude drops and splashes.
@@ -118,7 +148,7 @@ void AOutdoorRain::CacheRainShelter()
 }
 
 // Follow the exploration or battle camera and blend the ambience at the canopy edge.
-void AOutdoorRain::UpdateRainView(float DeltaSeconds)
+void AOutdoorRain::UpdateRainView(float DeltaSeconds, float ActiveIntensity)
 {
     if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
     {
@@ -131,15 +161,10 @@ void AOutdoorRain::UpdateRainView(float DeltaSeconds)
             : TargetMix;
     }
 
-    const float TargetIntensity = bRainEnabled ? RainIntensity : 0.0f;
-    AudioIntensity = FMath::FInterpConstantTo(AudioIntensity, TargetIntensity, DeltaSeconds, 1.0f / RainAudioFadeSeconds);
+    AudioIntensity = FMath::FInterpConstantTo(AudioIntensity, ActiveIntensity, DeltaSeconds, 1.0f / RainAudioFadeSeconds);
     const float Gain = AudioIntensity * FMath::Lerp(1.0f, ShelteredRainVolume, ShelterMix);
     for (UAudioComponent* Layer : { RainAudio.Get(), RainAudioSecondLayer.Get() })
     {
         Layer->SetVolumeMultiplier(Gain);
-    }
-    if (TargetIntensity == 0.0f && AudioIntensity == 0.0f)
-    {
-        SetActorTickEnabled(false);
     }
 }
