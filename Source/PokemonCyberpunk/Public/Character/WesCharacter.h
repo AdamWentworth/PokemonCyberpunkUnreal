@@ -8,9 +8,20 @@
 class UBlendSpace1D;
 class UCameraComponent;
 class UInputAction;
+class UPhysicalMaterial;
 class UPrimitiveComponent;
+class USoundBase;
 class USpringArmComponent;
 struct FInputActionValue;
+
+USTRUCT()
+struct FFootstepSoundVariants
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category = "Audio")
+    TArray<TObjectPtr<USoundBase>> Sounds;
+};
 
 // The playable trainer. Unreal handles walking and collision;
 // this class connects input, camera movement, and interactions.
@@ -30,6 +41,9 @@ public:
 
     // Stops Wes and turns him toward an NPC before dialogue begins.
     void PrepareForDialogue(AActor* Speaker);
+
+    // Plays a footstep when the locomotion animation plants a foot.
+    void PlayFootstep(FName FootBone) const;
 
     // Allows Blueprints to check whether Wes is in a conversation.
     UFUNCTION(BlueprintPure, Category = "Dialogue")
@@ -69,6 +83,10 @@ private:
     // Animation system that blends between standing, walking, and running.
     UPROPERTY(EditDefaultsOnly, Category = "Animation")
     TObjectPtr<UBlendSpace1D> Locomotion;
+
+    // Sets the available footstep sounds for each walkable surface type.
+    UPROPERTY(EditDefaultsOnly, Category = "Audio")
+    TMap<TObjectPtr<UPhysicalMaterial>, FFootstepSoundVariants> FootstepSounds;
 
     // Input actions configured in the Unreal Editor.
     UPROPERTY(EditDefaultsOnly, Category = "Input")

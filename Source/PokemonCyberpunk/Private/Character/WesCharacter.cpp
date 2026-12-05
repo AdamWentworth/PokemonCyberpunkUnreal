@@ -16,6 +16,9 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "Interactable/Interactable.h"
+#include "Kismet/GameplayStatics.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Sound/SoundBase.h"
 
 // Configures Wes's movement, collision, 3D model, and third-person camera.
 AWesCharacter::AWesCharacter()
@@ -161,6 +164,37 @@ void AWesCharacter::Tick(float DeltaTime)
         UPrimitiveComponent* Target = bCanInteract ? FindInteractionTarget() : nullptr;
         IInteractable* Interactable = Target ? Cast<IInteractable>(Target->GetOwner()) : nullptr;
         PlayerController->ShowInteractionPrompt(Interactable ? Interactable->GetInteractionPrompt() : FText::GetEmpty());
+    }
+}
+
+// Trace at the planted foot so narrow surfaces like mats can sound different from the surrounding floor.
+void AWesCharacter::PlayFootstep(FName FootBone) const
+{
+    constexpr float MinimumStepSpeed = 25.0f;
+    const USkeletalMeshComponent* CharacterMesh = GetMesh();
+    if (!GetCharacterMovement()->IsMovingOnGround() || GetVelocity().SizeSquared2D() < FMath::Square(MinimumStepSpeed)
+        || CharacterMesh->GetBoneIndex(FootBone) == INDEX_NONE)
+    {
+        return;
+    }
+
+    FVector Ground = CharacterMesh->GetBoneLocation(FootBone);
+    Ground.Z = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    const FVector ProbeOffset(0.0f, 0.0f, 30.0f);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(Footstep), false, this);
+    Query.bReturnPhysicalMaterial = true;
+
+    FHitResult Hit;
+    if (!GetWorld()->LineTraceSingleByChannel(Hit, Ground + ProbeOffset, Ground - ProbeOffset, ECC_Visibility, Query))
+    {
+        return;
+    }
+
+    const FFootstepSoundVariants* Variants = FootstepSounds.Find(Hit.PhysMaterial.Get());
+    if (Variants && !Variants->Sounds.IsEmpty())
+    {
+        USoundBase* Sound = Variants->Sounds[FMath::RandHelper(Variants->Sounds.Num())];
+        UGameplayStatics::PlaySoundAtLocation(this, Sound, Hit.ImpactPoint, 1.0f, FMath::FRandRange(0.95f, 1.05f));
     }
 }
 
