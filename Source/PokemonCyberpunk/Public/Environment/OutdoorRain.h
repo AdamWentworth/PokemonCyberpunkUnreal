@@ -6,6 +6,8 @@
 
 class AStaticMeshActor;
 class UAudioComponent;
+class UBoxComponent;
+class UMaterialParameterCollection;
 class UNiagaraComponent;
 
 // Places a local volume of world-space rain around the active camera.
@@ -34,7 +36,9 @@ protected:
 
 private:
     void CacheRainShelter();
+    void ConfigureInteriorRainMask() const;
     void UpdateRainView(float DeltaSeconds, float ActiveIntensity);
+    void UpdateOutdoorAudio(float DeltaSeconds, float ActiveIntensity);
     void UpdatePuddle(float DeltaSeconds, float ActiveIntensity);
 
     // The actor's Z position sets the base height of the spawn volume.
@@ -47,6 +51,18 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Rain")
     TObjectPtr<UAudioComponent> RainAudioSecondLayer;
+
+    // A nonspatial wind bed can share the room's outdoor sound transition.
+    UPROPERTY(VisibleAnywhere, Category = "Audio")
+    TObjectPtr<UAudioComponent> WindAudio;
+
+    // Set the room bounds in the level to muffle outdoor sound and mask rain inside.
+    UPROPERTY(VisibleAnywhere, Category = "Audio")
+    TObjectPtr<UBoxComponent> InteriorAudioZone;
+
+    // The streak and splash materials use these room bounds to keep the interior dry.
+    UPROPERTY(EditInstanceOnly, Category = "Rain")
+    TObjectPtr<UMaterialParameterCollection> InteriorRainParameters;
 
     // An optional puddle surface that collects rain and dries over time.
     UPROPERTY(EditInstanceOnly, Category = "Rain")
@@ -62,6 +78,7 @@ private:
 
     FBox RainShelter{ForceInit};
     float ShelterMix = 0.0f;
+    float InteriorMix = 0.0f;
     float AudioIntensity = 0.0f;
     float PuddleAmount = 0.0f;
 };

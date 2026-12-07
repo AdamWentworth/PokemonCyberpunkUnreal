@@ -2,10 +2,13 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
+#include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "NiagaraComponent.h"
 #include "NiagaraParameterStore.h"
 
@@ -14,6 +17,10 @@ namespace
 constexpr float RainAudioFadeSeconds = 0.4f;
 constexpr float ShelterBlendSeconds = 0.45f;
 constexpr float ShelteredRainVolume = 0.2f;
+constexpr float InteriorRainVolume = 0.12f;
+constexpr float InteriorWindVolume = 0.17f;
+constexpr float OpenAirCutoff = 20000.0f;
+constexpr float InteriorCutoff = 1250.0f;
 constexpr float PuddleFillSeconds = 14.0f;
 constexpr float PuddleDrySeconds = 28.0f;
 }
@@ -31,12 +38,19 @@ AOutdoorRain::AOutdoorRain()
 
     RainAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("RainAudio"));
     RainAudioSecondLayer = CreateDefaultSubobject<UAudioComponent>(TEXT("RainAudioSecondLayer"));
-    for (UAudioComponent* Layer : { RainAudio.Get(), RainAudioSecondLayer.Get() })
+    WindAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("WindAudio"));
+    for (UAudioComponent* Layer : { RainAudio.Get(), RainAudioSecondLayer.Get(), WindAudio.Get() })
     {
         Layer->SetupAttachment(RootComponent);
         Layer->SetAutoActivate(false);
         Layer->bAllowSpatialization = false;
     }
+
+    InteriorAudioZone = CreateDefaultSubobject<UBoxComponent>(TEXT("InteriorAudioZone"));
+    InteriorAudioZone->SetupAttachment(RootComponent);
+    InteriorAudioZone->InitBoxExtent(FVector::ZeroVector);
+    InteriorAudioZone->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    InteriorAudioZone->SetGenerateOverlapEvents(false);
 }
 
 void AOutdoorRain::BeginPlay()
@@ -45,7 +59,8 @@ void AOutdoorRain::BeginPlay()
     CacheRainShelter();
     if (!IsNetMode(NM_DedicatedServer))
     {
-        // Keep both loops running in silence so changing intensity keeps their phase.
+        ConfigureInteriorRainMask();
+        // Keep both rain loops running in silence so changing intensity keeps their phase.
         for (UAudioComponent* Layer : { RainAudio.Get(), RainAudioSecondLayer.Get() })
         {
             if (Layer->GetSound())
@@ -54,6 +69,10 @@ void AOutdoorRain::BeginPlay()
                 Layer->Play();
             }
         }
+        if (WindAudio->GetSound())
+        {
+            WindAudio->Play();
+        }
     }
     SetRainEnabled(bRainEnabled);
 }
@@ -61,13 +80,14 @@ void AOutdoorRain::BeginPlay()
 void AOutdoorRain::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    const float ActiveIntensity = bRainEnabled ? RainIntensity : 0.0f;
+    const float ActiveIntensity = bRainEnabled && RainEffect->GetAsset() ? RainIntensity : 0.0f;
     if (ActiveIntensity > 0.0f || AudioIntensity > 0.0f)
     {
         UpdateRainView(DeltaSeconds, ActiveIntensity);
     }
+    UpdateOutdoorAudio(DeltaSeconds, ActiveIntensity);
     UpdatePuddle(DeltaSeconds, ActiveIntensity);
-    if (ActiveIntensity == 0.0f && AudioIntensity == 0.0f && PuddleAmount == 0.0f)
+    if (!WindAudio->GetSound() && ActiveIntensity == 0.0f && AudioIntensity == 0.0f && PuddleAmount == 0.0f)
     {
         SetActorTickEnabled(false);
     }
@@ -77,8 +97,8 @@ void AOutdoorRain::Tick(float DeltaSeconds)
 void AOutdoorRain::SetRainEnabled(bool bEnabled)
 {
     bRainEnabled = bEnabled;
-    const bool bCanRun = HasActorBegunPlay() && RainEffect->GetAsset() && !IsNetMode(NM_DedicatedServer);
-    const float ActiveIntensity = bCanRun && bRainEnabled ? RainIntensity : 0.0f;
+    const bool bCanRun = HasActorBegunPlay() && !IsNetMode(NM_DedicatedServer);
+    const float ActiveIntensity = bCanRun && bRainEnabled && RainEffect->GetAsset() ? RainIntensity : 0.0f;
     if (ActiveIntensity > 0.0f)
     {
         static const FName IntensityParameter(TEXT("User.RainIntensity"));
@@ -95,7 +115,8 @@ void AOutdoorRain::SetRainEnabled(bool bEnabled)
         static const FName RippleStrength(TEXT("RainRippleStrength"));
         RippleSurface->GetStaticMeshComponent()->SetScalarParameterValueOnMaterials(RippleStrength, ActiveIntensity);
     }
-    SetActorTickEnabled(bCanRun && (ActiveIntensity > 0.0f || AudioIntensity > 0.0f || PuddleAmount > 0.0f));
+    SetActorTickEnabled(bCanRun &&
+        (WindAudio->GetSound() || ActiveIntensity > 0.0f || AudioIntensity > 0.0f || PuddleAmount > 0.0f));
 }
 
 void AOutdoorRain::SetRainIntensity(float Intensity)
@@ -147,7 +168,25 @@ void AOutdoorRain::CacheRainShelter()
     }
 }
 
-// Follow the exploration or battle camera and blend the ambience at the canopy edge.
+void AOutdoorRain::ConfigureInteriorRainMask() const
+{
+    if (!InteriorRainParameters)
+    {
+        return;
+    }
+
+    UMaterialParameterCollectionInstance* Parameters = GetWorld()->GetParameterCollectionInstance(InteriorRainParameters);
+    const FVector Center = InteriorAudioZone->GetComponentLocation();
+    const FVector Extent = InteriorAudioZone->GetScaledBoxExtent();
+    const FVector Forward = InteriorAudioZone->GetForwardVector();
+    const FVector Right = InteriorAudioZone->GetRightVector();
+    Parameters->SetVectorParameterValue(TEXT("InteriorCenter"), FLinearColor(Center.X, Center.Y, Center.Z));
+    Parameters->SetVectorParameterValue(TEXT("InteriorExtent"), FLinearColor(Extent.X, Extent.Y, Extent.Z));
+    Parameters->SetVectorParameterValue(TEXT("InteriorForward"), FLinearColor(Forward.X, Forward.Y, Forward.Z));
+    Parameters->SetVectorParameterValue(TEXT("InteriorRight"), FLinearColor(Right.X, Right.Y, Right.Z));
+}
+
+// Follow the active camera and track cover at the canopy edge.
 void AOutdoorRain::UpdateRainView(float DeltaSeconds, float ActiveIntensity)
 {
     if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
@@ -160,11 +199,44 @@ void AOutdoorRain::UpdateRainView(float DeltaSeconds, float ActiveIntensity)
             ? FMath::Lerp(TargetMix, ShelterMix, FMath::Exp(-DeltaSeconds / ShelterBlendSeconds))
             : TargetMix;
     }
+}
+
+void AOutdoorRain::UpdateOutdoorAudio(float DeltaSeconds, float ActiveIntensity)
+{
+    bool bInside = false;
+    if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+    {
+        const FVector HalfSize = InteriorAudioZone->GetUnscaledBoxExtent();
+        const FVector LocalPlayer = InteriorAudioZone->GetComponentTransform().InverseTransformPosition(Player->GetActorLocation());
+        bInside = HalfSize.GetMin() > 0.0f && FBox(-HalfSize, HalfSize).IsInside(LocalPlayer);
+    }
+
+    const float TargetMix = bInside ? 1.0f : 0.0f;
+    const float BlendedMix = FMath::Lerp(TargetMix, InteriorMix, FMath::Exp(-DeltaSeconds / ShelterBlendSeconds));
+    const float NextMix = FMath::IsNearlyEqual(BlendedMix, TargetMix, 0.001f) ? TargetMix : BlendedMix;
+    if (NextMix != InteriorMix)
+    {
+        const bool bWasFiltered = InteriorMix > 0.0f;
+        InteriorMix = NextMix;
+        const bool bFiltered = InteriorMix > 0.0f;
+        const float Cutoff = OpenAirCutoff * FMath::Pow(InteriorCutoff / OpenAirCutoff, InteriorMix);
+        for (UAudioComponent* Layer : { RainAudio.Get(), RainAudioSecondLayer.Get(), WindAudio.Get() })
+        {
+            if (Layer->GetSound())
+            {
+                if (bFiltered != bWasFiltered)
+                {
+                    Layer->SetLowPassFilterEnabled(bFiltered);
+                }
+                Layer->SetLowPassFilterFrequency(Cutoff);
+            }
+        }
+    }
 
     AudioIntensity = FMath::FInterpConstantTo(AudioIntensity, ActiveIntensity, DeltaSeconds, 1.0f / RainAudioFadeSeconds);
-    const float Gain = AudioIntensity * FMath::Lerp(1.0f, ShelteredRainVolume, ShelterMix);
-    for (UAudioComponent* Layer : { RainAudio.Get(), RainAudioSecondLayer.Get() })
-    {
-        Layer->SetVolumeMultiplier(Gain);
-    }
+    const float CanopyGain = FMath::Lerp(1.0f, ShelteredRainVolume, ShelterMix);
+    const float RainGain = AudioIntensity * FMath::Lerp(CanopyGain, InteriorRainVolume, InteriorMix);
+    RainAudio->SetVolumeMultiplier(RainGain);
+    RainAudioSecondLayer->SetVolumeMultiplier(RainGain);
+    WindAudio->SetVolumeMultiplier(FMath::Lerp(1.0f, InteriorWindVolume, InteriorMix));
 }
