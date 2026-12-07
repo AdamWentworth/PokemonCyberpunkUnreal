@@ -37,10 +37,13 @@ void ADialogueCharacter::BeginConversation(APawn* Player)
 
     TalkingPlayer = PlayerController;
 
-    // Remember the NPC's original rotation so it can face that direction afterward.
-    RestingRotation = GetActorRotation();
-    const FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
-    SetActorRotation(FRotator(0.0f, ToPlayer.Rotation().Yaw, 0.0f));
+    if (bFacePlayerDuringDialogue)
+    {
+        // Remember the NPC's original rotation so it can face that direction afterward.
+        RestingRotation = GetActorRotation();
+        const FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
+        SetActorRotation(FRotator(0.0f, ToPlayer.Rotation().Yaw, 0.0f));
+    }
 
     // Start at the first dialogue page, or jump to the question if no introduction exists.
     PageIndex = 0;
@@ -163,8 +166,10 @@ void ADialogueCharacter::FinishConversation(EDialogueResult Result)
 
     DialogueStage = EDialogueStage::Closed;
 
-    // Return the NPC to its original facing direction.
-    SetActorRotation(RestingRotation);
+    if (bFacePlayerDuringDialogue)
+    {
+        SetActorRotation(RestingRotation);
+    }
 
     // Close the player's dialogue interface and clear the reference.
     if (TalkingPlayer.IsValid())

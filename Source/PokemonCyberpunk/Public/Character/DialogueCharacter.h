@@ -45,6 +45,7 @@ public:
     // Functions required by IInteractable so the player can interact with the NPC.
     virtual void Interact(AActor* Interactor, UPrimitiveComponent* HitComponent) override;
     virtual FText GetInteractionPrompt() const override;
+    virtual float GetInteractionDistance() const override { return TalkDistance; }
 
     // Starts a conversation with the specified player.
     UFUNCTION(BlueprintCallable, Category = "Dialogue")
@@ -91,6 +92,14 @@ protected:
     // NPC-specific dialogue can be configured directly in the Unreal Editor.
     UPROPERTY(EditAnywhere, Category = "Dialogue")
     FText DisplayName;
+
+    // A fixture such as the bar counter can require a little more room to talk.
+    UPROPERTY(EditAnywhere, Category = "Dialogue", meta = (ClampMin = "0.0", ClampMax = "220.0", Units = "cm"))
+    float TalkDistance = 125.0f;
+
+    // Seated speakers can keep their authored orientation throughout a conversation.
+    UPROPERTY(EditAnywhere, Category = "Dialogue")
+    bool bFacePlayerDuringDialogue = true;
 
     // Introductory dialogue can contain multiple pages of text.
     UPROPERTY(EditAnywhere, Category = "Dialogue")

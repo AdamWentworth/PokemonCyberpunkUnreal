@@ -9,6 +9,7 @@
 #include "Core/GamePlayerController.h"
 #include "Engine/OverlapResult.h"
 #include "Environment/ExplorationCameraZone.h"
+#include "Environment/ExplorationSpringArmComponent.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -43,7 +44,7 @@ AWesCharacter::AWesCharacter()
     GetMesh()->SetCollisionProfileName(TEXT("NoCollision"));
 
     // A spring arm holds the camera behind Wes and manages its positioning.
-    CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+    CameraBoom = CreateDefaultSubobject<UExplorationSpringArmComponent>(TEXT("CameraBoom"));
     CameraBoom->SetupAttachment(RootComponent);
     CameraBoom->TargetArmLength = 350.0f;
     CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 55.0f);
@@ -65,6 +66,7 @@ void AWesCharacter::BeginPlay()
 
     DefaultCameraArmLength = CameraBoom->TargetArmLength;
     DefaultCameraOffset = CameraBoom->SocketOffset;
+    DefaultCameraPivot = CameraBoom->TargetOffset;
     DefaultCameraRotation = FollowCamera->GetRelativeRotation();
     DefaultFieldOfView = FollowCamera->FieldOfView;
     CameraBoom->AddTickPrerequisiteActor(this);
@@ -215,24 +217,59 @@ void AWesCharacter::UpdateExplorationCamera(float DeltaTime)
     }
 
     constexpr float BlendSpeed = 7.0f;
-    const float TargetArmLength = Zone ? Zone->GetArmLength() : DefaultCameraArmLength;
-    const FVector TargetOffset = DefaultCameraOffset + FVector(0.0f, 0.0f, Zone ? Zone->GetAdditionalHeight() : 0.0f);
-    const float TargetFieldOfView = DefaultFieldOfView + (Zone ? Zone->GetAdditionalFieldOfView() : 0.0f);
-    const float TargetPitch = DefaultCameraRotation.Pitch - (Zone ? Zone->GetDownwardTilt() : 0.0f);
+    float TargetArmLength = Zone ? Zone->GetArmLength() : DefaultCameraArmLength;
+    const float PivotHeight = Zone ? Zone->GetPivotHeight() : 0.0f;
+    FVector TargetPivot = DefaultCameraPivot + FVector(0.0f, 0.0f, PivotHeight);
+    FVector TargetOffset = DefaultCameraOffset + FVector(0.0f, 0.0f, (Zone ? Zone->GetAdditionalHeight() : 0.0f) - PivotHeight);
+    float TargetFieldOfView = DefaultFieldOfView + (Zone ? Zone->GetAdditionalFieldOfView() : 0.0f);
+    FRotator TargetRotation = DefaultCameraRotation;
+    TargetRotation.Pitch -= Zone ? Zone->GetDownwardTilt() : 0.0f;
 
+    const bool bFramingDialogue = DialogueShot && IsInDialogue();
+    const FRotator BoomRotation = CameraBoom->GetTargetRotation();
+    if (bFramingDialogue)
+    {
+        // Position the dialogue view with the exploration boom so collision still protects the camera.
+        // The controller keeps the player's original look direction for the return to exploration.
+        TargetArmLength = DialogueShot->EyeOffset.Size2D();
+        TargetPivot = DialogueShot->PivotOffset;
+        TargetOffset = BoomRotation.UnrotateVector(DialogueShot->EyeOffset - TargetPivot)
+            + FVector(TargetArmLength, 0.0, 0.0);
+        TargetFieldOfView = DialogueShot->FieldOfView;
+        TargetRotation = (BoomRotation.Quaternion().Inverse() * DialogueShot->Rotation.Quaternion()).Rotator();
+    }
+
+    const FVector CurrentEye = CameraBoom->TargetOffset + BoomRotation.RotateVector(
+        CameraBoom->SocketOffset - FVector(CameraBoom->TargetArmLength, 0.0, 0.0));
     CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArmLength, DeltaTime, BlendSpeed);
-    CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, TargetOffset, DeltaTime, BlendSpeed);
+    CameraBoom->TargetOffset = FMath::VInterpTo(CameraBoom->TargetOffset, TargetPivot, DeltaTime, BlendSpeed);
+    if (DialogueShot)
+    {
+        // Arc around Wes during the transition so wide changes of angle cannot cut through him.
+        const FVector DesiredEye = TargetPivot + BoomRotation.RotateVector(TargetOffset - FVector(TargetArmLength, 0.0, 0.0));
+        const FRotator Bearing = FMath::RInterpTo(CurrentEye.GetSafeNormal2D().Rotation(),
+            DesiredEye.GetSafeNormal2D().Rotation(), DeltaTime, BlendSpeed);
+        const FVector Eye = Bearing.Vector() * FMath::FInterpTo(CurrentEye.Size2D(), DesiredEye.Size2D(), DeltaTime, BlendSpeed)
+            + FVector(0.0, 0.0, FMath::FInterpTo(CurrentEye.Z, DesiredEye.Z, DeltaTime, BlendSpeed));
+        CameraBoom->SocketOffset = BoomRotation.UnrotateVector(Eye - CameraBoom->TargetOffset)
+            + FVector(CameraBoom->TargetArmLength, 0.0, 0.0);
+        if (!bFramingDialogue && FVector::DistSquared(Eye, DesiredEye) < 1.0)
+        {
+            DialogueShot.Reset();
+        }
+    }
+    else
+    {
+        CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, TargetOffset, DeltaTime, BlendSpeed);
+    }
     FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFieldOfView, DeltaTime, BlendSpeed));
-    FRotator RelativeRotation = DefaultCameraRotation;
-    RelativeRotation.Pitch = FMath::FInterpTo(FollowCamera->GetRelativeRotation().Pitch, TargetPitch, DeltaTime, BlendSpeed);
-    FollowCamera->SetRelativeRotation(RelativeRotation);
+    FollowCamera->SetRelativeRotation(FMath::RInterpTo(FollowCamera->GetRelativeRotation(), TargetRotation, DeltaTime, BlendSpeed));
 }
 
 // Finds the closest interactable object within reach that isn't blocked by a wall.
 UPrimitiveComponent* AWesCharacter::FindInteractionTarget() const
 {
-    // Search for nearby objects within 220 Unreal units (centimeters by default).
-    const float InteractionDistance = 220.0f;
+    const float InteractionDistance = IInteractable::DefaultInteractionDistance;
     TArray<FOverlapResult> NearbyOverlaps;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(Interaction), false, this);
 
@@ -249,15 +286,16 @@ UPrimitiveComponent* AWesCharacter::FindInteractionTarget() const
     {
         AActor* Target = Result.GetActor();
 
-        // Ignore objects that don't implement the interactable interface.
-        if (!IsValid(Target) || !Cast<IInteractable>(Target))
+        // Ignore objects that are unavailable for manual interaction.
+        const IInteractable* Interactable = IsValid(Target) ? Cast<IInteractable>(Target) : nullptr;
+        if (!Interactable || !Interactable->CanInteract())
         {
             continue;
         }
 
         // Compare squared distances, avoiding unnecessary square-root calculations.
         const float DistanceSquared = FVector::DistSquared(GetActorLocation(), Target->GetActorLocation());
-        if (DistanceSquared > NearestDistanceSquared)
+        if (DistanceSquared > NearestDistanceSquared || DistanceSquared > FMath::Square(Interactable->GetInteractionDistance()))
         {
             continue;
         }
@@ -300,14 +338,24 @@ void AWesCharacter::Interact()
 }
 
 // Stops Wes and turns him toward the NPC when a conversation begins.
-void AWesCharacter::PrepareForDialogue(AActor* Speaker)
+void AWesCharacter::PrepareForDialogue(const ACharacter& Speaker)
 {
     StopRunning();
     GetCharacterMovement()->StopMovementImmediately();
 
     // Calculate the direction toward the speaker and face them horizontally.
-    const FVector ToSpeaker = Speaker->GetActorLocation() - GetActorLocation();
+    const FVector ToSpeaker = Speaker.GetActorLocation() - GetActorLocation();
     SetActorRotation(FRotator(0.0f, ToSpeaker.Rotation().Yaw, 0.0f));
+
+    // Pick a view once so changing dialogue pages cannot flip the camera between shoulders.
+    int32 Width = 0;
+    int32 Height = 0;
+    if (const APlayerController* PlayerController = Cast<APlayerController>(Controller))
+    {
+        PlayerController->GetViewportSize(Width, Height);
+    }
+    const float AspectRatio = Width > 0 && Height > 0 ? static_cast<float>(Width) / Height : (16.0f / 9.0f);
+    DialogueShot = FDialogueCameraShot::Find(*this, Speaker, *CameraBoom, FollowCamera->GetComponentLocation(), AspectRatio);
 }
 
 // Checks with the player controller to determine whether dialogue is active.

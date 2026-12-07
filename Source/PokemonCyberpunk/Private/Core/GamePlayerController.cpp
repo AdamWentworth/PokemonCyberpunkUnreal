@@ -84,7 +84,7 @@ bool AGamePlayerController::OpenDialogue(ADialogueCharacter* Speaker)
     // Stop Wes and turn him toward the person speaking.
     if (AWesCharacter* Wes = Cast<AWesCharacter>(GetPawn()))
     {
-        Wes->PrepareForDialogue(Speaker);
+        Wes->PrepareForDialogue(*Speaker);
     }
 
     DialogueUI->ShowConversation(Speaker);

@@ -21,6 +21,8 @@ class POKEMONCYBERPUNK_API IInteractable
 	GENERATED_BODY()
 
 public:
+	static constexpr float DefaultInteractionDistance = 220.0f;
+
 	// Called when the player interacts with an object.
 	// Interactor identifies who initiated the interaction.
 	// HitComponent identifies which component was interacted with.
@@ -29,4 +31,10 @@ public:
 	// Returns the text shown when the player approaches,
 	// such as "Talk to Willie".
 	virtual FText GetInteractionPrompt() const = 0;
+
+	// Automatic objects can opt out of the player's manual interaction search.
+	virtual bool CanInteract() const { return true; }
+
+	// Maximum distance from the player to the actor, in centimeters.
+	virtual float GetInteractionDistance() const { return DefaultInteractionDistance; }
 };

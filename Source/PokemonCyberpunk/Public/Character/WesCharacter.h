@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Environment/DialogueCameraShot.h"
 #include "GameFramework/Character.h"
 #include "WesCharacter.generated.h"
 
@@ -40,7 +41,7 @@ public:
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
     // Stops Wes and turns him toward an NPC before dialogue begins.
-    void PrepareForDialogue(AActor* Speaker);
+    void PrepareForDialogue(const ACharacter& Speaker);
 
     // Plays a footstep when the locomotion animation plants a foot.
     void PlayFootstep(FName FootBone) const;
@@ -78,7 +79,9 @@ private:
     float DefaultCameraArmLength = 0.0f;
     float DefaultFieldOfView = 0.0f;
     FVector DefaultCameraOffset = FVector::ZeroVector;
+    FVector DefaultCameraPivot = FVector::ZeroVector;
     FRotator DefaultCameraRotation = FRotator::ZeroRotator;
+    TOptional<FDialogueCameraShot> DialogueShot;
 
     // Animation system that blends between standing, walking, and running.
     UPROPERTY(EditDefaultsOnly, Category = "Animation")
