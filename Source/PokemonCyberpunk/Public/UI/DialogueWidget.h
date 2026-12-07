@@ -73,10 +73,10 @@ protected:
     // Colors used to distinguish selected and unselected dialogue choices.
     // Both can be customized in the Unreal Editor.
     UPROPERTY(EditDefaultsOnly, Category = "Appearance")
-    FLinearColor SelectedColor = FLinearColor(0.08f, 0.5f, 0.7f);
+    FLinearColor SelectedColor = FLinearColor(0.034f, 0.165f, 0.20f);
 
     UPROPERTY(EditDefaultsOnly, Category = "Appearance")
-    FLinearColor UnselectedColor = FLinearColor(0.12f, 0.15f, 0.19f);
+    FLinearColor UnselectedColor = FLinearColor(0.022f, 0.039f, 0.055f);
 
 private:
     // Functions called when the player clicks the dialogue buttons.

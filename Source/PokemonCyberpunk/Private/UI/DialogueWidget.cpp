@@ -32,7 +32,7 @@ void UDialogueWidget::ShowPrompt(const FText& Prompt)
 
     if (bVisible)
     {
-        PromptText->SetText(FText::Format(LOCTEXT("InteractionPrompt", "E  -  {0}"), Prompt));
+        PromptText->SetText(Prompt);
     }
 }
 
@@ -77,8 +77,8 @@ void UDialogueWidget::RefreshConversation()
 
     // Display keyboard instructions appropriate to the current dialogue stage.
     ControlsText->SetText(bChoosing
-        ? LOCTEXT("ChoiceControls", "Left / Right: choose    E / Enter: confirm    Backspace: No")
-        : LOCTEXT("PageControls", "E / Enter: continue    Backspace: close"));
+        ? LOCTEXT("ChoiceControls", "Arrows: choose   E / Enter: confirm   Backspace: decline")
+        : LOCTEXT("PageControls", "Backspace: close"));
 
     // Update the highlighted Yes/No button and focus the interface.
     SelectAnswer(bYesSelected);
